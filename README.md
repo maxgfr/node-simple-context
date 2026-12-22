@@ -2,7 +2,7 @@
 
 `node-simple-context` is a minimalist, type-safe context manager for Node.js, inspired by React Context.
 
-Built on top of [`AsyncLocalStorage`](https://nodejs.org/api/async_context.html), it provides isolated contexts that work seamlessly with async/await and promises — with zero runtime dependencies.
+Built on top of [`AsyncLocalStorage`](https://nodejs.org/api/async_context.html), it provides isolated contexts that work seamlessly with async/await and promises — with zero runtime dependencies. Keys are isolated, the objects you store are not copied: see [What a fork isolates](#what-a-fork-isolates).
 
 This library is highly inspired by [nctx](https://github.com/devthejo/nctx). You definitely should check it out! Thanks to [@devthejo](https://github.com/devthejo) for his help.
 
@@ -107,6 +107,17 @@ Sets several values in the context at once. Other keys are kept.
 
 **Throws:** `TypeError` if a key is empty; nothing is set in that case.
 
+Every own string key of the object is set, those that its type does not show included. TypeScript checks an object literal key by key, but accepts a variable that has more properties than its type says, and nothing is checked at runtime:
+
+```ts
+const row = { userId: '12345', role: 42 };
+const identity: { userId: string } = row; // accepted by TypeScript
+context.setAll(identity);                 // sets role to 42 too
+context.setAll({ userId: identity.userId }); // sets userId only
+```
+
+Symbol keys are ignored without an error, even when the schema declares them: a context only holds string keys, and many objects carry internal symbols that their owner never sees. Give such a value a string key.
+
 **Example:**
 ```ts
 context.setAll({ userId: '12345', role: 'admin' });
@@ -159,7 +170,7 @@ context.clear();
 
 Gets all key-value pairs from the current context as a plain object.
 
-**Returns:** A shallow copy of all key-value pairs in the current context.
+**Returns:** A shallow copy of all key-value pairs in the current context: its values are the ones of the context, not copies. It is an ordinary object, so a key that is not set and has the name of a member of every object, such as `constructor` or `toString`, reads that member: use `get` or `has` for such a key.
 
 **Example:**
 ```ts
@@ -193,7 +204,9 @@ console.log(count); // 2
 
 #### `run<T>(values: Partial<Schema>, callback: () => T): T`
 
-Runs a callback within a forked context that starts with the given values, on top of the inherited ones. Same as calling `setAll(values)` first in a `fork(callback)`.
+Runs a callback within a forked context that starts with the given values, on top of the inherited ones. Same as calling `setAll(values)` first in a `fork(callback)`, with the same rules for the keys.
+
+**Throws:** `TypeError` if a key is empty; the callback is not called in that case.
 
 **Returns:** The callback's return value.
 
@@ -206,7 +219,7 @@ context.run({ userId: '12345' }, () => {
 
 #### `fork<T>(callback: () => T): T`
 
-Runs a callback within a forked context that inherits current values. Changes inside the fork don't affect the parent context. This is the recommended way to use fork.
+Runs a callback within a forked context that inherits current values. Setting, deleting or clearing keys inside the fork doesn't affect the parent context, but the values are shared: see [What a fork isolates](#what-a-fork-isolates). This is the recommended way to use fork.
 
 **Parameters:**
 - `callback` - The callback to execute within the forked context.
@@ -276,7 +289,7 @@ const context = createSimpleContext();
 
 context.set('requestId', 'root');
 
-// Each fork gets its own isolated copy
+// Each fork gets its own keys
 const results = await Promise.all([
   context.fork(() => {
     context.set('requestId', 'req-1');
@@ -295,6 +308,34 @@ const results = await Promise.all([
 console.log(results); // ['req-1', 'req-2']
 console.log(context.get('requestId')); // 'root' — parent unchanged
 ```
+
+### What a fork isolates
+
+A fork has its own list of keys. The values are inherited, not copied, so an object changed in place is changed for the parent and for every other fork:
+
+```ts
+const context = createSimpleContext<{ session: { roles: string[] } }>();
+context.set('session', { roles: ['user'] });
+
+context.fork(() => {
+  context.get('session')?.roles.push('admin'); // changes the parent's object too
+});
+```
+
+To keep a change inside, set a new object, or start with a copy:
+
+```ts
+context.fork(() => {
+  context.set('session', { roles: ['user', 'admin'] });
+});
+
+const session = structuredClone(context.get('session')); // Node.js 17 or later
+context.run({ session }, () => {
+  context.get('session')?.roles.push('admin'); // stays in this run
+});
+```
+
+Copying is left to you because it cannot work for every value: a function, a socket or a database client cannot be cloned.
 
 ### One context per HTTP request
 

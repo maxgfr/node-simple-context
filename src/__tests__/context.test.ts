@@ -164,7 +164,7 @@ describe('SimpleContext', () => {
         emitter.emit('titi');
         setTimeout(() => {
           const foo = context.get('foo') as string;
-          deferredTiti.resolve(foo ?? 'titi');
+          deferredTiti.resolve(foo);
         }, 50);
       });
     }, 100);
@@ -174,7 +174,7 @@ describe('SimpleContext', () => {
         emitter.emit('toto');
         setTimeout(() => {
           const foo = context.get('foo') as string;
-          deferredToto.resolve(foo ?? 'toto');
+          deferredToto.resolve(foo);
         }, 50);
       });
     }, 200);
@@ -480,6 +480,18 @@ describe('SimpleContext', () => {
       expect(context.size()).toBe(0);
     });
 
+    // Told in the README: getAll returns an ordinary object
+    it('should tell a missing prototype name with get, has and keys', () => {
+      const context = createSimpleContext<{ constructor: string }>();
+      expect(context.get('constructor')).toBeUndefined();
+      expect(context.has('constructor')).toBe(false);
+      expect(context.keys()).toEqual([]);
+      expect(context.getAll()).toStrictEqual({});
+      expect(Object.keys(context.getAll())).toEqual([]);
+      context.set('constructor', 'set');
+      expect(context.getAll().constructor).toBe('set');
+    });
+
     it('should distinguish undefined value from missing key', () => {
       const context = createSimpleContext();
       context.set('key', undefined);
@@ -531,6 +543,43 @@ describe('SimpleContext', () => {
       expect(context.keys()).toEqual(['a', 'b', 'c']);
     });
 
+    // Told in the README: a context only holds strings
+    it('should ignore symbols, even those of the schema', () => {
+      const key = Symbol('session');
+      const context = createSimpleContext<{ [key]: number; name: string }>();
+      context.setAll({ [key]: 1, name: 'Alice' });
+      expect(context.getAll()).toStrictEqual({ name: 'Alice' });
+      context.run({ [key]: 2 }, () => {
+        expect(context.getAll()).toStrictEqual({ name: 'Alice' });
+      });
+    });
+
+    it('should ignore what the object hides or inherits', () => {
+      const context = createSimpleContext();
+      const values = Object.create({ inherited: 1, [Symbol('proto')]: 2 });
+      Object.defineProperty(values, Symbol('hidden'), { enumerable: false });
+      values.own = 3;
+      context.setAll(values);
+      expect(context.getAll()).toEqual({ own: 3 });
+    });
+
+    // A limit of TypeScript, told in the README: this pins what happens
+    it('should set the keys that the type does not show', () => {
+      type Session = { userId: string; role: 'user' | 'admin' };
+      const context = createSimpleContext<Session>();
+      const row = { userId: 'Bob', role: 42, other: 'unexpected' };
+      const identity: Pick<Session, 'userId'> = row;
+      context.run(identity, () => {
+        expect(context.getAll()).toEqual(row);
+      });
+      const { userId } = identity;
+      context.run({ userId }, () => {
+        expect(context.getAll()).toEqual({ userId: 'Bob' });
+      });
+      // @ts-expect-error role is 'user' or 'admin' in an object literal
+      context.setAll({ userId: 'Bob', role: 42 });
+    });
+
     it('should set nothing when a key is empty', () => {
       const context = createSimpleContext();
       expect(() => context.setAll({ a: 1, '': 2 })).toThrow(TypeError);
@@ -554,6 +603,29 @@ describe('SimpleContext', () => {
         'demo 2',
       ]);
       expect(context.get('requestId')).toBe('root');
+    });
+
+    // Values are shared by design, told in the README: this pins the limit
+    it('should isolate the keys, and an object only when it is copied', () => {
+      const context = createSimpleContext<{ session: { roles: string[] } }>();
+      context.set('session', { roles: ['user'] });
+      const roles = () => context.get('session')?.roles;
+
+      context.fork(() => {
+        context.set('session', { roles: [...(roles() ?? []), 'admin'] });
+        expect(roles()).toEqual(['user', 'admin']);
+      });
+      expect(roles()).toEqual(['user']);
+
+      const session = structuredClone(context.get('session'));
+      context.run({ session }, () => {
+        roles()?.push('admin');
+        expect(roles()).toEqual(['user', 'admin']);
+      });
+      expect(roles()).toEqual(['user']);
+
+      context.fork(() => roles()?.push('admin'));
+      expect(roles()).toEqual(['user', 'admin']);
     });
 
     it('should let errors through and leave the parent unchanged', () => {

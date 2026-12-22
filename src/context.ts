@@ -15,6 +15,11 @@ const createStore = (values?: Store): Store =>
  * Inspired by React Context, this class allows you to create and manage isolated
  * contexts that work seamlessly with async/await and promises.
  *
+ * What is isolated is the list of keys and the value each one points to. The
+ * values are never copied: an object stored before a fork is the same object in
+ * the fork, and changing it in place is visible everywhere. Set a new object, or
+ * start the fork with a copy, to keep a change inside.
+ *
  * @typeParam Schema - An optional type defining the keys and value types for this context.
  * When provided, all operations are fully type-safe. When omitted, keys are unconstrained strings
  * and values are typed as `unknown`.
@@ -77,6 +82,14 @@ export class SimpleContext<Schema extends object = Record<string, unknown>> {
 
   /**
    * Sets several values in the context at once. Other keys are kept.
+   *
+   * Every own string key of the object is set, those that its type does not show
+   * included: TypeScript accepts an object that has more properties than its type
+   * says, and nothing is checked at runtime. Pass an object literal, or only the
+   * keys you mean, when the values come from elsewhere.
+   *
+   * Symbol keys are ignored, even when the schema declares them: a context only
+   * holds strings, and many objects carry internal symbols.
    *
    * @param values - The keys and values to set.
    * @throws {TypeError} If a key is empty; nothing is set in that case.
@@ -159,7 +172,12 @@ export class SimpleContext<Schema extends object = Record<string, unknown>> {
 
   /**
    * Gets all key-value pairs from the current context as a plain object.
-   * Returns a shallow copy to prevent external mutations.
+   * Adding or replacing keys in it does not change the context, but its values
+   * are the ones of the context, not copies.
+   *
+   * The result is an ordinary object: a key that is not set and has the name of a
+   * member of every object, such as 'constructor', reads that member. Use `get`
+   * or `has` for such a key.
    *
    * @returns A shallow copy of all key-value pairs in the current context.
    *
@@ -209,7 +227,8 @@ export class SimpleContext<Schema extends object = Record<string, unknown>> {
 
   /**
    * Runs a callback within a forked context that starts with the given values.
-   * Same as calling `setAll(values)` first in a `fork(callback)`.
+   * Same as calling `setAll(values)` first in a `fork(callback)`: values are not
+   * copied, keys that the type does not show are set too, and symbols are ignored.
    *
    * @param values - The keys and values to set in the forked context.
    * @param callback - The callback to execute within the forked context.
@@ -233,6 +252,10 @@ export class SimpleContext<Schema extends object = Record<string, unknown>> {
    *
    * When called with a callback, it executes the callback within the forked context
    * and returns the callback's return value. This is the recommended form.
+   *
+   * Setting, deleting or clearing keys in the fork does not affect the parent.
+   * Values are inherited, not copied: an object changed in place is changed for
+   * the parent and for the other forks too.
    *
    * @param callback - The callback to execute within the forked context.
    * @returns The callback's return value.
