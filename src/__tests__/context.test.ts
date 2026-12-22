@@ -462,6 +462,24 @@ describe('SimpleContext', () => {
       });
     });
 
+    it('should not read prototype members via get()', () => {
+      const context = createSimpleContext();
+      for (const key of ['constructor', 'toString', '__proto__']) {
+        expect(context.get(key)).toBeUndefined();
+        expect(context.fork(() => context.get(key))).toBeUndefined();
+      }
+    });
+
+    it('should treat __proto__ as any other key', () => {
+      const context = createSimpleContext();
+      context.set('__proto__', { isAdmin: true });
+      expect(context.get('isAdmin')).toBeUndefined();
+      expect(context.get('__proto__')).toEqual({ isAdmin: true });
+      expect(context.fork(() => context.keys())).toEqual(['__proto__']);
+      context.clear();
+      expect(context.size()).toBe(0);
+    });
+
     it('should distinguish undefined value from missing key', () => {
       const context = createSimpleContext();
       context.set('key', undefined);

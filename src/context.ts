@@ -1,5 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+type Store = Record<string, unknown>;
+
+/**
+ * Copies a store into an object without prototype: keys such as 'constructor'
+ * or '__proto__' are then plain keys, absent until they are set.
+ */
+const createStore = (values?: Store): Store =>
+  Object.assign(Object.create(null), values);
+
 /**
  * SimpleContext - A minimalist context manager for Node.js using AsyncLocalStorage
  *
@@ -27,8 +36,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export class SimpleContext<
   Schema extends Record<string, unknown> = Record<string, unknown>,
 > {
-  private properties: Record<string, unknown> = {};
-  private asyncLocalStorage: AsyncLocalStorage<Record<string, unknown>>;
+  private properties = createStore();
+  private asyncLocalStorage: AsyncLocalStorage<Store>;
 
   constructor() {
     this.asyncLocalStorage = new AsyncLocalStorage();
@@ -129,7 +138,7 @@ export class SimpleContext<
         delete store[key];
       }
     } else {
-      this.properties = {};
+      this.properties = createStore();
     }
   }
 
@@ -220,10 +229,9 @@ export class SimpleContext<
    */
   public fork(): SimpleContext<Schema>;
   public fork<T>(callback?: () => T): SimpleContext<Schema> | T {
-    const currentStore = this.asyncLocalStorage.getStore();
-    const forkedProperties = currentStore
-      ? { ...currentStore }
-      : { ...this.properties };
+    const forkedProperties = createStore(
+      this.asyncLocalStorage.getStore() ?? this.properties,
+    );
 
     if (callback) {
       return this.asyncLocalStorage.run(forkedProperties, callback);
