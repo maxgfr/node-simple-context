@@ -13,7 +13,14 @@ permissions:
   id-token: write
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   publish:
+    # Every Node version and the packed package, on this same commit
+    needs: ci
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -33,22 +40,18 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Type check
-        run: pnpm exec tsc --noEmit
-
-      - name: Lint
-        run: pnpm lint
-
-      - name: Check formatting
-        run: pnpm format:check
-
-      - name: Test
-        run: pnpm test
-
       - name: Build
         run: pnpm build
 
+      # Not `pnpm release`: a package manager may export the keywords and the
+      # author of package.json as npm_package_*, which semantic-release takes for
+      # secrets. It then writes [secure] instead, links included
       - name: Release
-        run: pnpm release
+        run: node_modules/.bin/semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Does nothing when nothing was released. If it fails after a release, use
+      # "Run workflow" on the tag of that release
+      - name: Publish to npm with OIDC
+        run: scripts/publish.sh

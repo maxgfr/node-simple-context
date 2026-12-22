@@ -1,8 +1,8 @@
 name: CI
 
+# On main, publish.yml runs these jobs and releases only when all of them pass
 on:
-  push:
-    branches: [main]
+  workflow_call:
   pull_request:
     branches: [main]
 
