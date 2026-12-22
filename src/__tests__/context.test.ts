@@ -522,12 +522,70 @@ describe('SimpleContext', () => {
     });
   });
 
+  describe('setAll method', () => {
+    it('should set several values and keep the others', () => {
+      const context = createSimpleContext();
+      context.set('a', 1);
+      context.setAll({ b: 2, c: undefined });
+      expect(context.getAll()).toEqual({ a: 1, b: 2, c: undefined });
+      expect(context.keys()).toEqual(['a', 'b', 'c']);
+    });
+
+    it('should set nothing when a key is empty', () => {
+      const context = createSimpleContext();
+      expect(() => context.setAll({ a: 1, '': 2 })).toThrow(TypeError);
+      expect(context.size()).toBe(0);
+    });
+  });
+
+  describe('run method', () => {
+    it('should run the callback with the values, on top of inherited ones', async () => {
+      const context = createSimpleContext();
+      context.setAll({ app: 'demo', requestId: 'root' });
+
+      const read = async (requestId: string, delay: number) =>
+        context.run({ requestId }, async () => {
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          return `${context.get('app')} ${context.get('requestId')}`;
+        });
+
+      expect(await Promise.all([read('1', 20), read('2', 5)])).toEqual([
+        'demo 1',
+        'demo 2',
+      ]);
+      expect(context.get('requestId')).toBe('root');
+    });
+
+    it('should let errors through and leave the parent unchanged', () => {
+      const context = createSimpleContext();
+      expect(() =>
+        context.run({ a: 1 }, () => {
+          throw new Error('boom');
+        }),
+      ).toThrow('boom');
+      expect(context.has('a')).toBe(false);
+    });
+  });
+
   describe('typed context', () => {
     type UserSchema = {
       userId: string;
       count: number;
       active: boolean;
     };
+
+    it('should accept an interface as schema', () => {
+      interface User {
+        name: string;
+        age: number;
+      }
+      const context = createSimpleContext<User>();
+      context.setAll({ name: 'Alice' });
+      const name: string | undefined = context.get('name');
+      expect(name).toBe('Alice');
+      // @ts-expect-error age is a number
+      context.set('age', '30');
+    });
 
     it('should create a typed context', () => {
       const context = createSimpleContext<UserSchema>();

@@ -33,9 +33,7 @@ const createStore = (values?: Store): Store =>
  * const userId = context.get('userId'); // string | undefined
  * ```
  */
-export class SimpleContext<
-  Schema extends Record<string, unknown> = Record<string, unknown>,
-> {
+export class SimpleContext<Schema extends object = Record<string, unknown>> {
   private properties = createStore();
   private asyncLocalStorage: AsyncLocalStorage<Store>;
 
@@ -75,6 +73,23 @@ export class SimpleContext<
   public set<K extends string & keyof Schema>(key: K, value: Schema[K]): void {
     this.validateKey(key);
     this.setForkProperty(key, value);
+  }
+
+  /**
+   * Sets several values in the context at once. Other keys are kept.
+   *
+   * @param values - The keys and values to set.
+   * @throws {TypeError} If a key is empty; nothing is set in that case.
+   *
+   * @example
+   * ```ts
+   * context.setAll({ userId: '12345', sessionId: 'abc' });
+   * ```
+   */
+  public setAll(values: Partial<Schema>): void {
+    const entries = Object.entries(values);
+    entries.forEach(([key]) => this.validateKey(key));
+    entries.forEach(([key, value]) => this.setForkProperty(key, value));
   }
 
   /**
@@ -193,6 +208,27 @@ export class SimpleContext<
   }
 
   /**
+   * Runs a callback within a forked context that starts with the given values.
+   * Same as calling `setAll(values)` first in a `fork(callback)`.
+   *
+   * @param values - The keys and values to set in the forked context.
+   * @param callback - The callback to execute within the forked context.
+   * @returns The callback's return value.
+   * @throws {TypeError} If a key is empty.
+   *
+   * @example
+   * ```ts
+   * app.use((req, res, next) => context.run({ userId: req.user.id }, next));
+   * ```
+   */
+  public run<T>(values: Partial<Schema>, callback: () => T): T {
+    return this.fork(() => {
+      this.setAll(values);
+      return callback();
+    });
+  }
+
+  /**
    * Creates a new forked context or runs a callback within a forked context.
    *
    * When called with a callback, it executes the callback within the forked context
@@ -299,7 +335,7 @@ export class SimpleContext<
  * ```
  */
 export function createSimpleContext<
-  Schema extends Record<string, unknown> = Record<string, unknown>,
+  Schema extends object = Record<string, unknown>,
 >(): SimpleContext<Schema> {
   return new SimpleContext<Schema>();
 }

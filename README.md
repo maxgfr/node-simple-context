@@ -16,7 +16,7 @@ npm install node-simple-context
 
 ### Typed context (recommended)
 
-Define a schema for compile-time type safety on keys and values:
+Define a schema, as a type or an interface, for compile-time type safety on keys and values:
 
 ```ts
 import { createSimpleContext } from 'node-simple-context';
@@ -101,6 +101,17 @@ Sets a value in the context by key.
 context.set('userId', '12345');
 ```
 
+#### `setAll(values: Partial<Schema>): void`
+
+Sets several values in the context at once. Other keys are kept.
+
+**Throws:** `TypeError` if a key is empty; nothing is set in that case.
+
+**Example:**
+```ts
+context.setAll({ userId: '12345', role: 'admin' });
+```
+
 #### `delete<K extends keyof Schema>(key: K): boolean`
 
 Deletes a value from the context by key.
@@ -178,6 +189,19 @@ Gets the number of key-value pairs in the current context.
 ```ts
 const count = context.size();
 console.log(count); // 2
+```
+
+#### `run<T>(values: Partial<Schema>, callback: () => T): T`
+
+Runs a callback within a forked context that starts with the given values, on top of the inherited ones. Same as calling `setAll(values)` first in a `fork(callback)`.
+
+**Returns:** The callback's return value.
+
+**Example:**
+```ts
+context.run({ userId: '12345' }, () => {
+  console.log(context.get('userId')); // '12345'
+});
 ```
 
 #### `fork<T>(callback: () => T): T`
@@ -270,6 +294,28 @@ const results = await Promise.all([
 
 console.log(results); // ['req-1', 'req-2']
 console.log(context.get('requestId')); // 'root' — parent unchanged
+```
+
+### One context per HTTP request
+
+`run` gives each request its own values, which any function called from the handler can read:
+
+```ts
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { createSimpleContext } from 'node-simple-context';
+
+const context = createSimpleContext<{ requestId: string }>();
+
+const log = (message: string) =>
+  console.log(`[${context.get('requestId')}] ${message}`);
+
+createServer((req, res) => {
+  context.run({ requestId: randomUUID() }, () => {
+    log(`${req.method} ${req.url}`);
+    res.end('Hello');
+  });
+}).listen(3000);
 ```
 
 ### Nested forks
