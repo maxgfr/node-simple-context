@@ -4,29 +4,68 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  quality:
+  ci:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24, 26]
+
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          registry-url: 'https://registry.npmjs.org/'
-      - uses: pnpm/action-setup@v4
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
         with:
           version: 10
-      - name: Install
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+
+      - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm exec tsc --noEmit
+
       - name: Lint
-        run: pnpm run lint
-      - name: Format check
-        run: pnpm run format:check
+        run: pnpm lint
+
+      - name: Check formatting
+        run: pnpm format:check
+
       - name: Test
         run: pnpm test
-      - name: TypeScript check
-        run: pnpm exec tsc --noEmit
+
       - name: Build
-        run: pnpm run build
+        run: pnpm build
+
+      - name: Check the packed package
+        run: |
+          name="$(node -p "require('./package.json').name")"
+          npm pack --pack-destination "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/consumer" && cd "$RUNNER_TEMP/consumer"
+          npm init --yes
+          npm install "$RUNNER_TEMP"/*.tgz
+          test -f "node_modules/$name/build/index.d.ts"
+          node --input-type=module -e "
+            import { createRequire } from 'node:module';
+            const names = Object.keys(createRequire(import.meta.url)('$name'));
+            const esm = await import('$name');
+            if (!names.length || names.some((key) => !(key in esm))) process.exit(1);
+            console.log('CommonJS and ESM both export', names);
+          "
